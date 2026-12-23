@@ -472,6 +472,12 @@ Evaluate the quality of Telegram summary messages for US stocks based on these c
             min_rating=QualityRating.EXCELLENT
         )
 
+        from prism_core.jev import SummaryEvaluator, enabled
+        if enabled("SUMMARY"):
+            evaluator_optimizer.evaluator_llm = SummaryEvaluator(
+                evaluator_optimizer.evaluator_llm, evaluator.instruction
+            )
+
         # Get display name for trigger type
         trigger_display = self._get_trigger_display_name(trigger_type)
 

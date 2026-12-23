@@ -31,6 +31,8 @@ from messaging.publish_guard import DISABLE_ENV_VAR
 # Set at import time — before pytest imports a single test module, and before
 # any of them can import a trading agent and trigger load_dotenv().
 os.environ[DISABLE_ENV_VAR] = "1"
+# Prevent report fixtures from reaching TypeSafe even if a local .env enables it.
+os.environ["TYPESAFE_API_KEY"] = ""
 # Test fixtures must never enter the shared ClickStack spool during collection or execution.
 os.environ["PRISM_OBSERVABILITY_SPOOL"] = os.devnull
 # Never write the runtime eligibility cache or reach KIS from the default test run;

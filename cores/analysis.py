@@ -155,6 +155,8 @@ async def analyze_stock(company_code: str = "000660", company_name: str = "SK하
                 build_kr_news_listing, company_code, reference_date, language)
         except Exception:
             prefetched['news_listing'] = ""
+        from prism_core.jev import annotate_news
+        prefetched['news_listing'] = await annotate_news(prefetched['news_listing'], company_code)
         logger.info("KIS news listing for %s: %s", company_code,
                     "present" if prefetched['news_listing'] else "unavailable")
         # Co-movement peers from the local headline store (db-server batch path).
