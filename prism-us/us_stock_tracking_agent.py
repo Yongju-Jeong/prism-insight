@@ -49,6 +49,7 @@ from prism_core.execution_service import (  # noqa: E402
 )
 from prism_core.order_intents import OrderIntent  # noqa: E402
 from prism_core.slot_weight import weighted_profit_sum  # noqa: E402
+from prism_core.entry_score_policy import normalize_entry_min_score  # noqa: E402
 from prism_core.positions import (  # noqa: E402
     LegacyPositionWriteResult,
     PositionStore,
@@ -4527,6 +4528,20 @@ Use yahoo_finance and sqlite tools to check latest data, then decide whether to 
                         f"{analysis_result.get('error')} — {pdf_report_path}"
                     )
                     continue
+                scenario = dict(analysis_result.get("scenario", {}) or {})
+                min_score = normalize_entry_min_score(scenario.get("min_score"))
+                if min_score is None:
+                    ticker = analysis_result.get("ticker", "?")
+                    logger.error(
+                        "[BUY_INPUT_INVALID][US] skipping candidate %s: min_score_missing_or_invalid",
+                        ticker,
+                    )
+                    if effects is not None:
+                        effects.observe("analysis_failure", status="CASE_INCOMPLETE", ticker=ticker)
+                        raise EffectsFailure("Isolated BUY scenario has invalid min_score")
+                    continue
+                scenario["min_score"] = min_score
+                analysis_result["scenario"] = scenario
                 analysis_states.append(
                     {
                         "analysis": analysis_result,
@@ -5006,7 +5021,7 @@ Use yahoo_finance and sqlite tools to check latest data, then decide whether to 
             if effects is not None:
                 raise EffectsFailure("Isolated report processing did not complete") from None
             logger.error(traceback.format_exc())
-            return 0, 0
+            raise
 
     async def _enter_eligible_candidate(self, *, account, state, ticker, company_name, current_price, scenario,
                                         analysis_result, is_add, rebound_pilot, entry_cash_amount, rank_change_msg,

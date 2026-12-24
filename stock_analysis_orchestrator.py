@@ -1377,16 +1377,6 @@ class StockAnalysisOrchestrator:
                         app as tracking_app,
                     )
 
-                    # Validate telegram configuration
-                    if self.telegram_config.use_telegram:
-                        # Validate required settings when telegram is enabled
-                        try:
-                            self.telegram_config.validate_or_raise()
-                        except ValueError as ve:
-                            logger.error(f"Telegram configuration error: {str(ve)}")
-                            logger.error("Skipping tracking system batch.")
-                            return
-
                     # Log telegram configuration status
                     self.telegram_config.log_status()
 
@@ -1659,14 +1649,15 @@ async def main():
     from telegram_config import TelegramConfig
     telegram_config = TelegramConfig(use_telegram=not args.no_telegram, broadcast_languages=broadcast_languages)
 
-    # Validate telegram configuration (only when enabled)
+    # Telegram is an optional delivery channel; a configuration problem must
+    # not prevent the independent trading and holdings-review pipeline.
     if telegram_config.use_telegram:
         try:
             telegram_config.validate_or_raise()
         except ValueError as e:
             logger.error(f"Telegram configuration error: {str(e)}")
-            logger.error("Terminating program.")
-            sys.exit(1)
+            logger.error("Disabling Telegram delivery; continuing the trading pipeline.")
+            telegram_config.use_telegram = False
 
     # Log telegram configuration status
     telegram_config.log_status()

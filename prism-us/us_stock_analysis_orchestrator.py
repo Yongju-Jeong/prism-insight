@@ -1520,14 +1520,6 @@ class USStockAnalysisOrchestrator:
                         app as tracking_app,
                     )
 
-                    if self.telegram_config.use_telegram:
-                        try:
-                            self.telegram_config.validate_or_raise()
-                        except ValueError as ve:
-                            logger.error(f"Telegram configuration error: {str(ve)}")
-                            logger.error("Skipping US tracking system batch.")
-                            return
-
                     self.telegram_config.log_status()
 
                     tracking_context = (
@@ -1736,8 +1728,8 @@ async def main():
             telegram_config.validate_or_raise()
         except ValueError as e:
             logger.error(f"Telegram configuration error: {str(e)}")
-            logger.error("Terminating program.")
-            sys.exit(1)
+            logger.error("Disabling Telegram delivery; continuing the US trading pipeline.")
+            telegram_config.use_telegram = False
 
     telegram_config.log_status()
 

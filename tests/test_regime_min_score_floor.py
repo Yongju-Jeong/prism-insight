@@ -15,6 +15,7 @@ from cores.regime_policy import (
     min_score_floor,
     regime_min_score_floor_enabled,
 )
+from prism_core.entry_score_policy import normalize_entry_min_score
 
 
 # --------------------------------------------------------------------------- #
@@ -143,3 +144,12 @@ def test_effective_handles_non_int_llm(monkeypatch):
     assert effective_min_score("bad", "sideways") == 8
     monkeypatch.delenv("REGIME_MIN_SCORE_FLOOR", raising=False)
     assert effective_min_score(None, "strong_bear") == 9
+
+
+@pytest.mark.parametrize("value,expected", [
+    (1, 1), (5, 5), (10, 10), (5.0, 5), ("5", 5),
+    (None, None), (True, None), (0, None), (11, None), (5.5, None),
+    ("unknown", None), (float("nan"), None), (float("inf"), None),
+])
+def test_normalize_entry_min_score_preserves_missing_and_rejects_invalid(value, expected):
+    assert normalize_entry_min_score(value) == expected
