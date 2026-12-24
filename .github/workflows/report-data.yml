@@ -3,7 +3,7 @@ name: Report data safety
 on:
   pull_request:
   push:
-    branches: [main, fix/app-report-runtime, deploy/flow-evidence-app]
+    branches: [main, fix/app-report-runtime, deploy/flow-evidence-app, fix/jev-weekly-api-usage]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
