@@ -103,7 +103,12 @@ def test_actual_kr_orchestration_shares_one_macro_block(monkeypatch, tmp_path, l
     monkeypatch.setattr(official, "collect_kr_official_report_inputs", empty)
     monkeypatch.setattr(research, "prefetch_report_research", empty)
     monkeypatch.setattr(kr_analysis, "generate_report", base)
-    monkeypatch.setattr(kr_analysis, "generate_market_report", base)
+    market_calls = []
+    async def market(*args, **kwargs):
+        market_calls.append(1)
+        await asyncio.sleep(0)
+        return await base(*args, **kwargs)
+    monkeypatch.setattr(kr_analysis, "generate_market_report", market)
     monkeypatch.setattr(kr_analysis, "get_chart_as_base64_html", lambda *args, **kwargs: "")
     monkeypatch.setattr(capabilities, "vision_available", lambda: False)
     monkeypatch.setattr(capabilities, "vision_buy_quality_active", lambda: False)
@@ -113,8 +118,16 @@ def test_actual_kr_orchestration_shares_one_macro_block(monkeypatch, tmp_path, l
     monkeypatch.chdir(work)
     kr_analysis._market_analysis_cache.clear()
     expected, renders, seen = observe_synthesis(monkeypatch, kr_analysis, "KR", language)
-    report = asyncio.run(kr_analysis.analyze_stock("017670", "Example", "20260923", language,
-                                                 macro_context=copy.deepcopy(CONTEXT)))
-    assert seen == ["strategy", "summary"] and len(renders) == 1
-    assert report.count(kr_analysis.clean_markdown(expected).strip()) == 1
+    async def run_batch():
+        shared = (asyncio.Lock(), {})
+        return await asyncio.gather(*(
+            kr_analysis.analyze_stock(code, "Example", "20260923", language,
+                                      macro_context=copy.deepcopy(CONTEXT), market_report_cache=shared)
+            for code in ("017670", "005930")
+        ))
+
+    reports = asyncio.run(run_batch())
+    assert market_calls == [1]
+    assert seen.count("strategy") == seen.count("summary") == 2 and len(renders) == 2
+    assert all(report.count(kr_analysis.clean_markdown(expected).strip()) == 1 for report in reports)
     assert all("MACRO_SENTINEL" not in value for value in kr_analysis._market_analysis_cache.values())

@@ -156,7 +156,7 @@ def test_real_kr_pipeline_completion(monkeypatch, tmp_path, tracking_ok, reports
           "nullcontext": nullcontext, "COLLECTING": "COLLECTING",
           "SKIPPED": "SKIPPED", "result_fingerprint": result_fingerprint,
           "fresh_result_metadata": fresh_result_metadata, "batch_status_message": batch_status_message,
-          "os": SimpleNamespace(path=SimpleNamespace(exists=lambda _: False))}
+          "os": SimpleNamespace(path=SimpleNamespace(exists=lambda _: False), getenv=lambda _: None)}
     for name in ("publish_batch_campaign_best_effort", "publish_batch_reports_best_effort", "publish_batch_tracking_story_best_effort"):
         ns[name] = AsyncMock()
     exec(compile(ast.Module(body=[method], type_ignores=[]), str(source), "exec"), ns)  # noqa: S102 - actual repository method

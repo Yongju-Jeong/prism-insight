@@ -335,10 +335,16 @@ async def generate_dart_chapter(packet, *, company_name, company_code, reference
     # Earlier report sections are dedup context only, never filing evidence;
     # they yield to filing sources when the model-message budget is tight.
     context_status = 'not_provided'
-    if isinstance(report_context, str) and report_context.strip():
-        covered = ('\n\n<already_covered_report_sections>\n' + report_context.strip()
-                   + '\n</already_covered_report_sections>')
-        with_context = {role: [message + covered for message in items] for role, items in messages.items()}
+    role_context = (report_context if isinstance(report_context, dict)
+                    else dict.fromkeys(contexts, report_context))
+    role_context = {role: value.strip() for role, value in role_context.items()
+                    if role in contexts and isinstance(value, str) and value.strip()}
+    if role_context:
+        with_context = {}
+        for role, items in messages.items():
+            covered = ('\n\n<already_covered_report_sections>\n' + role_context[role]
+                       + '\n</already_covered_report_sections>') if role in role_context else ''
+            with_context[role] = [message + covered for message in items]
         if over_capacity(with_context):
             context_status = 'omitted_capacity'
         else:
@@ -393,6 +399,6 @@ async def generate_dart_chapter(packet, *, company_name, company_code, reference
                                         'peer_context_sha256': hashlib.sha256(peer_context.encode()).hexdigest()},
                      'chapter_sha256': hashlib.sha256(chapter.encode()).hexdigest(),
                      'report_context': {'status': context_status,
-                                        'sha256': hashlib.sha256(report_context.encode()).hexdigest()
+                                        'sha256': hashlib.sha256((report_context if isinstance(report_context, str) else json.dumps(role_context, sort_keys=True, ensure_ascii=False)).encode()).hexdigest()
                                         if context_status == 'included' else None},
                      'writers': receipts, 'source_receipt': packet.get('receipt', {})}

@@ -27,7 +27,7 @@ def pipeline(monkeypatch, tmp_path):
         candidates=["005930", "000660"], failed_reports=set(), failed_pdfs=set(),
         silent_summary_failures=set(),
         tracking_calls=[], completed=[], forbidden_calls=[], status_messages=[],
-        sent_message_paths=[], metadata={"market_participation": {"status": "fixture"}},
+        sent_message_paths=[], pdf_captions={}, metadata={"market_participation": {"status": "fixture"}},
     )
 
     def no_network(*args, **kwargs):
@@ -67,7 +67,9 @@ def pipeline(monkeypatch, tmp_path):
         assert kwargs["macro_context"]["market_regime"] == "sideways"
         if company_code in state.failed_reports:
             raise RuntimeError("isolated report failure")
-        return "# 분석 보고서\n" + company_code + "\n<!-- DART_DEEP_ANALYSIS_END -->"
+        summary = ("" if company_code in state.silent_summary_failures
+                   else f"## 핵심 요약\n기존 요약 {company_code}\n")
+        return "# 분석 보고서\n" + summary + "## 본문\n본문 내용\n<!-- DART_DEEP_ANALYSIS_END -->"
 
     install("cores.main", analyze_stock=analyze_stock)
 
@@ -109,6 +111,7 @@ def pipeline(monkeypatch, tmp_path):
 
         async def send_document(self, chat_id, document, **kwargs):
             events.append("telegram:pdf:" + Path(document).name.split("_")[0])
+            state.pdf_captions[Path(document).name.split("_")[0]] = kwargs.get("caption")
             assert chat_id == "fixture-channel"
             assert Path(document).exists()
             return True
@@ -288,3 +291,25 @@ def test_kr_same_company_old_summary_requires_fresh_generation(pipeline, failed)
         assert old_summary.read_text() == "분석 요약"
         assert state.sent_message_paths == [old_summary]
         assert state.published_message_paths == [old_summary]
+
+
+
+def test_kr_reuses_existing_summary_without_new_model_call(pipeline, monkeypatch):
+    orchestrator, state, events = pipeline
+    monkeypatch.setenv("PRISM_KR_REUSE_REPORT_SUMMARY", "1")
+    state.silent_summary_failures.add("000660")
+    asyncio.run(orchestrator.run_full_pipeline("morning"))
+
+    assert not any(event.startswith("summary:") for event in events)
+    assert not state.sent_message_paths
+    assert "telegram:summary" not in events
+    assert state.pdf_captions == {
+        "005930": "회사005930(005930)에 대한 핵심 요약 리포트가 작성되었습니다.",
+        "000660": "회사000660(000660)에 대한 분석 리포트가 작성되었습니다.",
+    }
+    assert len(state.published_message_paths) == 1
+    delivered = state.published_message_paths[0].read_text()
+    assert "기존 요약 005930" in delivered
+    assert "본문 내용" not in delivered
+    assert events.index("telegram:pdf:000660") < events.index("tracking")
+    assert len(state.tracking_calls[0][0]) == 2

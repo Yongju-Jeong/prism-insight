@@ -660,6 +660,36 @@ class StockAnalysisOrchestrator:
 
         return message_paths
 
+    def reuse_report_summaries(self, report_paths, pdf_paths):
+        """Write existing executive summaries for reports with a finished PDF."""
+        pdf_stems = {Path(path).stem for path in pdf_paths}
+        TELEGRAM_MSGS_DIR.mkdir(parents=True, exist_ok=True)
+        message_paths = []
+        for path in map(Path, report_paths):
+            if path.stem not in pdf_stems:
+                continue
+            try:
+                report = path.read_text(encoding="utf-8")
+                heading = re.search(r"(?im)^##[ \t]+(?:핵심 요약|Executive Summary)[ \t]*$", report)
+                summary = (re.split(r"(?m)^#{1,2}[ \t]+", report[heading.end():], maxsplit=1)[0].strip()
+                           if heading else "")
+                if (not summary or summary.startswith(("요약 생성 중 오류가 발생했습니다.",
+                                                       "Problem occurred while generating analysis summary."))):
+                    logger.warning("Executive summary unavailable for %s", path.name)
+                    continue
+                ticker, company = path.stem.split("_", 2)[:2]
+                summary = summary.replace("**", "*")
+                message = f"{company} ({ticker})\n\n{summary}"
+                encoded = message.encode("utf-16-le")
+                if len(encoded) > 8000:
+                    message = encoded[:7900].decode("utf-16-le", errors="ignore").rstrip() + "…"
+                destination = TELEGRAM_MSGS_DIR / f"{ticker}_{company}_telegram.txt"
+                destination.write_text(message, encoding="utf-8")
+                message_paths.append(destination)
+            except (OSError, ValueError):
+                logger.exception("Could not reuse executive summary from %s", path.name)
+        return message_paths
+
     async def send_telegram_messages(self, message_paths, pdf_paths, report_paths=None):
         """
         Send telegram messages and PDF files
@@ -687,9 +717,10 @@ class StockAnalysisOrchestrator:
 
         try:
             bot_agent = TelegramBotAgent()
+            attach_summary_notice = os.getenv("PRISM_KR_REUSE_REPORT_SUMMARY") == "1"
 
             # Pre-read message contents into memory for non-blocking broadcast translation
-            if self.telegram_config.broadcast_languages:
+            if self.telegram_config.broadcast_languages and not attach_summary_notice:
                 message_contents = []
                 for mp in message_paths:
                     try:
@@ -702,18 +733,24 @@ class StockAnalysisOrchestrator:
                         asyncio.create_task(self._send_translated_messages(bot_agent, message_contents))
                     )
 
-            # Send messages to main channel (this moves files to sent folder)
-            await bot_agent.process_messages_directory(
-                str(TELEGRAM_MSGS_DIR),
-                chat_id,
-                str(TELEGRAM_MSGS_DIR / "sent"),
-                msg_type="analysis", message_paths=message_paths,
-            )
+            if not attach_summary_notice:
+                await bot_agent.process_messages_directory(
+                    str(TELEGRAM_MSGS_DIR),
+                    chat_id,
+                    str(TELEGRAM_MSGS_DIR / "sent"),
+                    msg_type="analysis", message_paths=message_paths,
+                )
 
-            # Send PDF files to main channel
+            summary_names = {Path(path).name for path in message_paths}
             for pdf_path in pdf_paths:
                 logger.info(f"Sending PDF file: {pdf_path}")
-                success = await bot_agent.send_document(chat_id, str(pdf_path), msg_type="pdf")
+                caption = None
+                if attach_summary_notice:
+                    ticker, company = Path(pdf_path).stem.split("_", 2)[:2]
+                    has_summary = f"{ticker}_{company}_telegram.txt" in summary_names
+                    report_label = "핵심 요약 리포트" if has_summary else "분석 리포트"
+                    caption = f"{company}({ticker})에 대한 {report_label}가 작성되었습니다."
+                success = await bot_agent.send_document(chat_id, str(pdf_path), caption=caption, msg_type="pdf")
                 if success:
                     logger.info(f"PDF file transmission successful: {pdf_path}")
                 else:
@@ -1348,7 +1385,10 @@ class StockAnalysisOrchestrator:
 
             # 4. Generate the channel-neutral summary artifacts regardless of
             # whether Telegram transport is enabled.
-            message_paths = await self.generate_telegram_messages(pdf_paths, language)
+            if os.getenv("PRISM_KR_REUSE_REPORT_SUMMARY") == "1":
+                message_paths = self.reuse_report_summaries(report_paths, pdf_paths)
+            else:
+                message_paths = await self.generate_telegram_messages(pdf_paths, language)
             await publish_batch_reports_best_effort(
                 market="KR",
                 session=mode,
@@ -1497,6 +1537,7 @@ class StockAnalysisOrchestrator:
         semaphore = asyncio.Semaphore(concurrency)
         # Per-ticker report facts (sector profile) handed to the tracking agent in-process.
         self.report_meta = {}
+        market_report_cache = (asyncio.Lock(), {})
 
         async def generate_one(idx, ticker_info):
             # If ticker_info is a dict
@@ -1531,6 +1572,7 @@ class StockAnalysisOrchestrator:
                         language=language,
                         macro_context=macro_context,
                         report_meta=report_meta,
+                        market_report_cache=market_report_cache,
                     )
 
                 # Save result

@@ -9,7 +9,9 @@ def _news_source_contract(reference_date, language):
   query or re-read a URL. Use at most 2 consolidated perplexity_ask queries, each naming the company,
   stock code and reference date {reference_date}.
 - Besides the news listing, use firecrawl_scrape for at most 2 cited public primary URLs, only to
-  confirm material claims. Never invent URLs; on access failure state it without retry loops.
+  confirm material claims. Treat syndicated copies of the same story as one source and read only one.
+  Request main article content only, excluding navigation and related articles. Prefer the low
+  search context size when the tool supports it. Never invent URLs or retry failed pages.
 - Competitor figures are covered by the separate competitor comparison table, so do not build a
   competitor numeric comparison table or evidence record table in the news chapter. Mention
   competitors only qualitatively as they appear in the news.
@@ -23,6 +25,8 @@ def _news_source_contract(reference_date, language):
 - 새 검색 전에 이미 확보한 뉴스 목록과 원문을 먼저 재사용하고, 같은 검색이나 URL 조회를 반복하지 마세요.
   perplexity_ask는 최대 2회의 통합 질의로 제한하고, 매 질의에 종목명·종목코드와 기준일 {reference_date}을 명시하세요.
 - 뉴스 목록 외에 중요한 주장을 확인할 때만 firecrawl_scrape로 공개 원문을 최대 2개까지 조회하세요.
+  같은 기사를 재게시한 URL은 한 건으로 보고 하나만 읽으세요. 원문 조회는 기사 본문만 요청하고,
+  메뉴와 관련 기사는 제외하세요. 검색 분량을 지정할 수 있으면 low를 사용하세요.
   URL을 만들지 말고, 접근에 실패하면 반복 시도 없이 그 사실을 밝히세요.
 - 경쟁사 수치 비교는 별도 경쟁사 비교 표가 담당하므로 뉴스 장에서는 경쟁사 수치 비교표나 근거 기록표를 만들지 마세요.
   경쟁사는 뉴스에 등장한 동향만 정성적으로 언급하세요.
