@@ -35,6 +35,7 @@ TAVILY_SEARCH_URL = "https://api.tavily.com/search"
 # Tavily rejects longer queries with HTTP 400 ("Max query length is 1500 characters").
 MAX_QUERY_CHARS = 1500
 MAX_RESULTS = 8
+LOW_CONTEXT_MAX_RESULTS = 4
 _TIMEOUT_SECONDS = 60
 _SNIPPET_CHARS = 500
 
@@ -76,11 +77,12 @@ def build_payload(
     search_context_size: Optional[str] = None,
 ) -> dict[str, Any]:
     """Map Perplexity ``perplexity_ask`` arguments onto a Tavily search request."""
+    low_context = search_context_size == "low"
     payload: dict[str, Any] = {
         "query": build_query(messages),
-        "search_depth": "basic" if search_context_size == "low" else "advanced",
-        "include_answer": "advanced",
-        "max_results": MAX_RESULTS,
+        "search_depth": "basic" if low_context else "advanced",
+        "include_answer": "basic" if low_context else "advanced",
+        "max_results": LOW_CONTEXT_MAX_RESULTS if low_context else MAX_RESULTS,
     }
     if search_recency_filter:
         payload["time_range"] = _RECENCY_TO_TIME_RANGE[search_recency_filter]

@@ -11,11 +11,13 @@ A clear RuntimeError is raised at *call time* rather than at import time.
 import asyncio
 import contextlib
 import logging
+import os
 import time
 from typing import Any
 
 from cores.llm.mcp_registry import McpServerRegistry
 from cores.llm.ports import AgentSpec, LLMBackend, LLMParams, LLMResult
+from prism_core.api_usage import record_usage
 
 # --- SDK import guard ---------------------------------------------------
 try:
@@ -81,6 +83,12 @@ def extract_run_usage(result: Any) -> dict | None:
     for field in ("input_tokens", "output_tokens", "total_tokens"):
         values = [count(getattr(usage, field, None)) for usage in usages]
         totals[field] = sum(values) if all(value is not None for value in values) else None
+    details = [getattr(usage, "input_tokens_details", None) for usage in usages]
+    for field in ("cached_tokens", "cache_write_tokens"):
+        values = [count(getattr(detail, field, None)) for detail in details]
+        if any(value is not None for value in values):
+            totals[field] = sum(values) if all(value is not None for value in values) else None
+            totals[f"{field}_reported_requests"] = sum(value is not None for value in values)
     return totals
 
 
@@ -329,13 +337,24 @@ class OpenAIAgentsBackend(LLMBackend):
         text = result.final_output if isinstance(result.final_output, str) else ""
         structured = result.final_output if spec.output_schema is not None else None
         usage = extract_run_usage(result)
+        if usage is not None:
+            provider = "OpenAI OAuth" if os.getenv("PRISM_OPENAI_AUTH_MODE") == "chatgpt_oauth" else "OpenAI"
+            await asyncio.to_thread(
+                record_usage, provider, spec.model, spec.name, usage,
+                requests=usage["requests"],
+            )
         logger.info(
             "[LLM_USAGE] requests=%s reported_requests=%s missing_usage_requests=%s "
-            "input_tokens=%s output_tokens=%s total_tokens=%s",
+            "input_tokens=%s output_tokens=%s total_tokens=%s "
+            "cached_tokens=%s cache_write_tokens=%s cached_tokens_reported_requests=%s "
+            "cache_write_tokens_reported_requests=%s agent=%s model=%s",
             *(usage.get(field) if usage is not None else None for field in (
                 "requests", "reported_requests", "missing_usage_requests",
-                "input_tokens", "output_tokens", "total_tokens",
+                "input_tokens", "output_tokens", "total_tokens", "cached_tokens",
+                "cache_write_tokens", "cached_tokens_reported_requests",
+                "cache_write_tokens_reported_requests",
             )),
+            spec.name, spec.model,
         )
 
         return LLMResult(

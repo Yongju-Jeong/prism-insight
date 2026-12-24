@@ -86,7 +86,7 @@ async def _alert_dart_depth_missing(company_code, company_name, reference_date, 
         f'로그: logs/subprocess/report_{company_code}_*.log')
 
 
-async def analyze_stock(company_code: str = "000660", company_name: str = "SK하이닉스", reference_date: str = None, language: str = "ko", macro_context: dict = None, *, require_dart_depth=False, report_meta: dict = None):
+async def analyze_stock(company_code: str = "000660", company_name: str = "SK하이닉스", reference_date: str = None, language: str = "ko", macro_context: dict = None, *, require_dart_depth=False, report_meta: dict = None, market_report_cache=None):
     """
     Generate comprehensive stock analysis report
 
@@ -233,6 +233,25 @@ async def analyze_stock(company_code: str = "000660", company_name: str = "SK하
             from observability.decision_inputs import peer_valuation_summary
             report_meta['peer_valuation'] = peer_valuation_summary(peer_packet)
         cache_key = market_cache_key(prefetched, reference_date, language)
+
+        async def market_section(agent, section, section_logger):
+            async def get_or_generate(cache, key, clear=False):
+                if key in cache:
+                    section_logger.info("Using cached market analysis")
+                    return cache[key]
+                section_logger.info("Generating new market analysis")
+                report = await generate_market_report(agent, section, reference_date, section_logger, language)
+                if isinstance(report, str) and report.strip() and not report.startswith("Analysis failed:"):
+                    if clear:
+                        cache.clear()
+                    cache[key] = report
+                return report
+
+            if market_report_cache is None:
+                return await get_or_generate(_market_analysis_cache, cache_key, clear=True)
+            lock, cache = market_report_cache
+            async with lock:
+                return await get_or_generate(cache, (reference_date, language))
         # 5. Get agents (with prefetched data)
         agents = get_agent_directory(company_name, company_code, reference_date, base_sections, language, prefetched_data=prefetched)
 
@@ -266,15 +285,7 @@ async def analyze_stock(company_code: str = "000660", company_name: str = "SK하
                     try:
                         agent = agents[section]
                         if section == "market_index_analysis":
-                            if cache_key in _market_analysis_cache:
-                                section_logger.info("Using cached market analysis")
-                                return section, _market_analysis_cache[cache_key]
-                            else:
-                                section_logger.info("Generating new market analysis")
-                                report = await generate_market_report(agent, section, reference_date, section_logger, language)
-                                _market_analysis_cache.clear()
-                                _market_analysis_cache[cache_key] = report
-                                return section, report
+                            return section, await market_section(agent, section, section_logger)
                         else:
                             report = await generate_report(agent, section, company_name, company_code, reference_date, section_logger, language)
                             return section, report
@@ -301,16 +312,7 @@ async def analyze_stock(company_code: str = "000660", company_name: str = "SK하
                     try:
                         agent = agents[section]
                         if section == "market_index_analysis":
-                            # Check if data exists in cache
-                            if cache_key in _market_analysis_cache:
-                                logger.info("Using cached market analysis")
-                                report = _market_analysis_cache[cache_key]
-                            else:
-                                logger.info("Generating new market analysis")
-                                report = await generate_market_report(agent, section, reference_date, logger, language)
-                                # Save to cache
-                                _market_analysis_cache.clear()
-                                _market_analysis_cache[cache_key] = report
+                            report = await market_section(agent, section, logger)
                         else:
                             report = await generate_report(agent, section, company_name, company_code, reference_date, logger, language)
                         section_reports[section] = report
@@ -351,10 +353,13 @@ async def analyze_stock(company_code: str = "000660", company_name: str = "SK하
         dart_packet = prefetched.get('official_dart', {})
         chapter_inputs = dart_packet.get('dart_chapter_inputs', {}) if isinstance(dart_packet, dict) else {}
         # Completed WiseReport-based sections tell writers what the report already covers.
-        covered_sections = '\n\n'.join(
-            section_reports[key] for key in ('company_status', 'company_overview')
+        covered_sections = {
+            role: section_reports[key]
+            for role, key in (('finance', 'company_status'), ('business', 'company_overview'),
+                              ('risks', 'company_status'))
             if isinstance(section_reports.get(key), str) and section_reports[key].strip()
-            and not section_reports[key].startswith('Analysis failed:'))
+            and not section_reports[key].startswith('Analysis failed:')
+        }
         try:
             dart_chapter, dart_receipt = await generate_dart_chapter(
                 chapter_inputs, company_name=company_name, company_code=company_code,

@@ -51,7 +51,15 @@ def build_kr_news_listing(ticker, reference_date, language="ko", *, fetch=_fetch
         r["published_at"] = "" if pd.isna(stamp) else stamp.strftime("%Y-%m-%d %H:%M")
     if not rows:
         return ""
-    rows = sorted(rows, key=lambda r: str(r.get("published_at")), reverse=True)[:MAX_ROWS]
+    ordered = sorted(rows, key=lambda r: str(r.get("published_at")), reverse=True)
+    by_headline = {}
+    for row in ordered:
+        title = " ".join(str(row.get("title", "")).split()).casefold()
+        # Keep disclosure evidence distinct from press coverage, and retain
+        # separately dated developments with identical headlines.
+        key = (row["published_at"][:10], title, row.get("provider") == "공시")
+        by_headline.setdefault(key, row)
+    rows = list(by_headline.values())[:MAX_ROWS]
     day = f"{end:%Y-%m-%d}"
     same_day = sum(1 for r in rows if str(r.get("published_at", "")).startswith(day))
 

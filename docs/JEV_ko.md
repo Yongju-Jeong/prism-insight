@@ -44,6 +44,12 @@ python -m tools.jev_review_losses "path/to/trading.sqlite" --limit 10
 
 ## 오프라인 검증
 
+Jev에 보내는 질문과 선택지는 영어 템플릿을 사용합니다. 보고서, 뉴스 제목, 검수 대상 요약 등 근거 자료의 원문은 유지합니다.
+
+KR 로컬 컨테이너의 주간 사용량 배치는 매주 일요일 07:00 KST에 월요일 00:00부터 집계 시각 직전까지 기록된 토큰과 추정 비용을 보냅니다. Jev와 OpenAI Agents가 돌려준 토큰을 `runtime/api-usage/usage.sqlite3`에 저장하며, Jev가 돌려준 응답이 검수에 채택되지 않아도 토큰을 기록합니다. OpenAI 구독 호출도 모델별 표준 API 단가로 환산하며, 캐시 정보가 없으면 일반 입력 단가를 적용합니다. 모델 단가나 토큰 수가 없는 경우 비용은 미산정으로 표시합니다.
+
+발송 대상을 바꾸려면 `API_USAGE_TELEGRAM_CHAT_ID`를 설정합니다. 기본값은 운영 알림 채팅이며, 운영 알림 채팅이 없으면 기존 텔레그램 채널을 사용합니다. 전송 없이 볼 때는 `python -m tools.weekly_api_usage --dry-run`을 실행합니다.
+
 ```shell
 python -m pytest -q tests/test_jev_review.py tests/test_telegram_summary_grounding.py tests/test_kr_news_titles.py tests/test_us_news_titles.py tests/test_news_competitive_evidence_contract.py
 ```

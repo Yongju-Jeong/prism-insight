@@ -251,9 +251,10 @@ def test_get_configured_accounts_rejects_too_many_accounts(monkeypatch):
         ka.get_configured_accounts()
 
 
-def test_auth_rereads_token_under_issue_lock_before_requesting(monkeypatch, tmp_path):
+@pytest.mark.parametrize("app_key", ["PSVTTESTKEY", "PSTESTDEMOKEY"])
+def test_auth_rereads_token_under_issue_lock_before_requesting(monkeypatch, tmp_path, app_key):
     # 2026-11-09 13:57: two cron jobs saw the expired token together; the second hit EGW00133 (1/min).
-    cfg = {**_base_cfg(), "paper_app": "PSVTTESTKEY", "paper_sec": "paper-secret", "vps": "https://example.com"}
+    cfg = {**_base_cfg(), "paper_app": app_key, "paper_sec": "paper-secret", "vps": "https://example.com"}
     _patch_cfg(monkeypatch, cfg)
     monkeypatch.setattr(ka, "config_root", str(tmp_path))
     reads = iter([None, "token-saved-by-peer"])
@@ -291,3 +292,74 @@ def test_token_request_waits_out_the_per_minute_issue_limit_once(monkeypatch):
     with pytest.raises(ka.TokenRequestError):  # still limited after the wait: fail, never loop
         ka._request_token_with_retry("https://kis/oauth2/tokenP", {}, {})
     assert slept == [ka.KIS_ISSUE_LIMIT_WAIT] and not responses
+
+
+
+def test_demo_rest_throttle_shares_slots_per_app_key(monkeypatch, tmp_path):
+    monkeypatch.setattr(ka, "config_root", str(tmp_path))
+    current = 100.0
+    waits = []
+
+    def sleep(seconds):
+        nonlocal current
+        waits.append(seconds)
+        current += seconds
+
+    monkeypatch.setattr(ka.time, "monotonic", lambda: current)
+    monkeypatch.setattr(ka.time, "sleep", sleep)
+
+    ka._wait_for_demo_rest_slot("demo-key-one")
+    ka._wait_for_demo_rest_slot("demo-key-two")
+    assert waits == []
+
+    current += 0.25
+    ka._wait_for_demo_rest_slot("demo-key-one")
+    assert waits == pytest.approx([0.80])
+
+    current += 2.0
+    ka._wait_for_demo_rest_slot("demo-key-one")
+    assert waits == pytest.approx([0.80])
+
+
+@pytest.mark.parametrize(
+    "paper,post,code,responses,expected_waits",
+    [
+        (True, False, "OPSQ0008", 1, [2.0]),
+        (True, False, "OPSQ0008", 3, [2.0, 5.0]),
+        (True, False, "EGW00201", 1, []),
+        (True, True, "OPSQ0008", 1, []),
+        (False, False, "OPSQ0008", 1, []),
+    ],
+)
+def test_demo_quote_retries_only_kis_postprocessing_error(
+    monkeypatch, paper, post, code, responses, expected_waits,
+):
+    from types import SimpleNamespace
+
+    calls, waits, slots = [], [], []
+
+    def request(*args, **kwargs):
+        calls.append(kwargs)
+        failure = len(calls) <= responses
+        body = {"rt_cd": "1", "msg_cd": code, "msg1": "MCI error"} if failure else {
+            "rt_cd": "0", "msg_cd": "0", "msg1": "ok",
+        }
+        return SimpleNamespace(status_code=500 if failure else 200, headers={},
+                               text="MCI error" if failure else "", json=lambda: body)
+
+    monkeypatch.setattr(ka, "getTREnv", lambda: SimpleNamespace(my_url="https://kis.example"))
+    monkeypatch.setattr(ka, "_getBaseHeader", lambda: {"appkey": "demo"})
+    monkeypatch.setattr(ka, "isPaperTrading", lambda: paper)
+    monkeypatch.setattr(ka, "_wait_for_demo_rest_slot", slots.append)
+    monkeypatch.setattr(ka.time, "sleep", waits.append)
+    monkeypatch.setattr(ka.requests, "get", request)
+    monkeypatch.setattr(ka.requests, "post", request)
+    monkeypatch.setattr(ka, "_note_order_request", lambda *args, **kwargs: None)
+
+    endpoint = "/uapi/domestic-stock/v1/" + ("trading/order-cash" if post else "quotations/inquire-price")
+    result = ka._url_fetch(endpoint, "FHKST01010100", "", {}, postFlag=post)
+
+    assert waits == expected_waits
+    assert len(calls) == len(waits) + 1
+    assert len(slots) == (len(calls) if paper else 0)
+    assert result.isOK() == (len(calls) > responses)

@@ -53,6 +53,8 @@ def test_perplexity_filters_map_to_tavily_parameters():
     assert payload["include_domains"] == ["hankyung.com"]
     assert payload["exclude_domains"] == ["reddit.com"]
     assert payload["search_depth"] == "basic"
+    assert payload["include_answer"] == "basic"
+    assert payload["max_results"] == 4
 
 
 def test_format_answer_with_numbered_citations():

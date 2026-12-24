@@ -331,7 +331,7 @@ def _master_volume_match_kind(master_volume, daily_volume) -> str | None:
 
 def fetch_kis_previous_history(
     tickers: Iterable[str], previous_date: str, *, source=None, cache_dir=None,
-    request_interval_sec: float = 0.12, max_duration_sec: float = 1500,
+    request_interval_sec: float = 0.12, max_duration_sec: float = 3600,
 ) -> pd.DataFrame:
     """Complete dated OHLCV; at most two sequential KIS calls per cold ticker.
 

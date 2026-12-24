@@ -1,10 +1,12 @@
+name: prism-insight-v2
+
 services:
   prism-insight:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: prism-insight-container
-    image: prism-insight:latest
+    container_name: prism-insight-v2-container
+    image: prism-insight-v2:local
 
     # 환경 변수
     environment:

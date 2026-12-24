@@ -1,0 +1,15 @@
+# Korean stock schedule (KST) and shared maintenance.
+SHELL=/bin/bash
+PATH=/app/venv/bin:/root/.local/bin:/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+PYTHONPATH=/app/prism-insight
+0 2 * * * cd /app/prism-insight && HOME=/app /bin/bash utils/backup_configs.sh >> /app/prism-insight/logs/backup.log 2>&1
+0 3 * * * cd /app/prism-insight && chmod +x utils/cleanup_logs.sh && ./utils/cleanup_logs.sh >> /app/prism-insight/logs/cleanup.log 2>&1
+30 6 * * 1-5 cd /app/prism-insight && PRISM_DISABLE_SIGNAL_PUBLISH=1 python3 docker/kr-history-preflight-local.py >> /app/prism-insight/logs/kr_history_preflight.log 2>&1
+0 7 * * 1-5 cd /app/prism-insight && python3 update_stock_data.py >> /app/prism-insight/logs/stock_update_$(date +\%Y\%m\%d).log 2>&1
+30 9 * * 1-5 cd /app/prism-insight && python3 stock_analysis_orchestrator.py --mode morning >> /app/prism-insight/logs/kr_morning_$(date +\%Y\%m\%d).log 2>&1
+0 15 * * 1-5 cd /app/prism-insight && python3 stock_analysis_orchestrator.py --mode afternoon >> /app/prism-insight/logs/kr_afternoon_$(date +\%Y\%m\%d).log 2>&1
+5 11 * * 1-5 cd /app/prism-insight && python3 examples/generate_dashboard_json.py >> /app/prism-insight/logs/dashboard.log 2>&1
+0 17 * * 1-5 cd /app/prism-insight && python3 performance_tracker_batch.py >> /app/prism-insight/logs/performance.log 2>&1
+10 17 * * 1-5 cd /app/prism-insight && python3 examples/generate_dashboard_json.py >> /app/prism-insight/logs/dashboard.log 2>&1
+0 3 * * 0 cd /app/prism-insight && PRISM_DISABLE_SIGNAL_PUBLISH=1 python3 compress_trading_memory.py >> /app/prism-insight/logs/compression.log 2>&1
+0 7 * * 0 cd /app/prism-insight && python3 -m tools.weekly_api_usage >> /app/prism-insight/logs/weekly_api_usage.log 2>&1

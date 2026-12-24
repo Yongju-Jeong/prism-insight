@@ -93,3 +93,14 @@ async def test_backend_returns_usage_and_logs_counts_only(monkeypatch, caplog):
     logs = [record.message for record in caplog.records if '[LLM_USAGE]' in record.message]
     assert len(logs) == 1 and 'input_tokens=10' in logs[0]
     assert 'PRIVATE_' not in caplog.text
+
+
+def test_usage_counts_cache_reads_writes_and_partial_reporting():
+    a = usage(input_tokens_details=NS(cached_tokens=0, cache_write_tokens=3))
+    b = usage(input_tokens_details=NS(cached_tokens=6))
+    partial = extract_run_usage(result(a, b))
+    assert partial["cached_tokens"] == 6
+    assert partial["cached_tokens_reported_requests"] == 2
+    assert partial["cache_write_tokens"] is None
+    assert partial["cache_write_tokens_reported_requests"] == 1
+    assert extract_run_usage(result(a))["cached_tokens"] == 0

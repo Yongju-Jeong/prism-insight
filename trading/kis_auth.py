@@ -748,10 +748,10 @@ def cleanup_old_tokens():
 # ============== Credential Validation ==============
 def validate_credentials(app_key: str, mode: str) -> Tuple[bool, str]:
     """
-    Validate app key matches the trading mode to prevent credential mismatch errors.
+    Check basic key validity and reject legacy demo keys in production.
 
-    - Real mode (prod): App key should start with 'PS' but NOT 'PSVT'
-    - Demo mode (vps): App key should start with 'PSVT'
+    A PS prefix can also occur on demo credentials. For vps, let the
+    configured KIS demo endpoint authenticate the selected credentials.
 
     Args:
         app_key: The KIS app key
@@ -770,13 +770,6 @@ def validate_credentials(app_key: str, mode: str) -> Tuple[bool, str]:
             "CREDENTIAL MISMATCH! Using DEMO app key (PSVT*) in REAL mode.\n"
             "Check kis_devlp.yaml - 'my_app' should be your real trading key (PS*, not PSVT*).\n"
             "This is the most common cause of 'Error Code: 500' authentication failures."
-        )
-
-    if mode == 'vps' and not is_demo_key and app_key.startswith('PS'):
-        return False, (
-            "CREDENTIAL MISMATCH! Using REAL app key (PS*) in DEMO mode.\n"
-            "Check kis_devlp.yaml - 'paper_app' should be your demo key (PSVT*).\n"
-            "Using real credentials in demo mode may cause unexpected behavior."
         )
 
     return True, ""
@@ -1139,7 +1132,7 @@ def auth(
             f"Missing credentials in kis_devlp.yaml: {ak1}={app_key is not None}, {ak2}={app_secret is not None}"
         )
 
-    # CRITICAL: Validate credential/mode match (Issue #137 root cause)
+    # Validate the key before requesting a token from the selected KIS endpoint.
     is_valid, error_msg = validate_credentials(app_key, svr)
     if not is_valid:
         logging.error(f"❌ {error_msg}")
@@ -1392,6 +1385,29 @@ class APIRespError(APIResp):
 ########### API call wrapping : Common API call
 
 
+_DEMO_REST_INTERVAL_SEC = 1.05
+
+
+def _wait_for_demo_rest_slot(app_key: str) -> None:
+    """Pace demo REST attempts across processes sharing the same config root."""
+    fingerprint = hashlib.sha256(app_key.encode()).hexdigest()[:24]
+    stamp = Path(config_root) / f".kis-demo-rest-{fingerprint}"
+    with CrossPlatformFileLock(str(stamp) + ".lock"):
+        try:
+            previous = float(stamp.read_text(encoding="ascii"))
+        except FileNotFoundError:
+            previous = None
+        except ValueError:
+            previous = time.monotonic()
+
+        if previous is not None:
+            elapsed = max(0.0, time.monotonic() - previous)
+            if elapsed < _DEMO_REST_INTERVAL_SEC:
+                time.sleep(_DEMO_REST_INTERVAL_SEC - elapsed)
+
+        stamp.write_text(str(time.monotonic()), encoding="ascii")
+
+
 def _url_fetch(
         api_url, ptr_id, tr_cont, params, appendHeaders=None, postFlag=False, hashFlag=True
 ):
@@ -1420,6 +1436,10 @@ def _url_fetch(
         print(f"<header>\n{headers}")
         print(f"<body>\n{params}")
 
+    demo_app_key = headers.get("appkey") if isPaperTrading() else None
+    if demo_app_key:
+        _wait_for_demo_rest_slot(demo_app_key)
+
     started = time.monotonic()
     try:
         if postFlag:
@@ -1427,6 +1447,20 @@ def _url_fetch(
             res = requests.post(url, headers=headers, data=json.dumps(params), timeout=30)
         else:
             res = requests.get(url, headers=headers, params=params, timeout=30)
+            if demo_app_key and "/quotations/" in api_url:
+                # The broker can reject a read during internal MCI processing.
+                # Only these reads are safe to repeat; order POSTs run once.
+                for delay in (2.0, 5.0):
+                    try:
+                        error = res.json()
+                    except ValueError:
+                        break
+                    if not isinstance(error, dict) or error.get("msg_cd") != "OPSQ0008":
+                        break
+                    logging.warning("KIS demo quote %s returned OPSQ0008; retrying in %.0fs", tr_id, delay)
+                    time.sleep(delay)
+                    _wait_for_demo_rest_slot(demo_app_key)
+                    res = requests.get(url, headers=headers, params=params, timeout=30)
     except Exception as exc:
         if postFlag:
             _note_order_request(tr_id, params, error=exc, started=started)

@@ -33,7 +33,9 @@ perplexity-ask/node_modules
 *.sqlite
 *.db
 logs/
+/runtime/
 pdf_reports/
+html_reports/
 reports/
 charts/
 telegram_messages/

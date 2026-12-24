@@ -93,3 +93,15 @@ def test_news_writer_uses_the_listing_first_and_cites_headline_only_sources():
 def test_remote_market_data_allows_news_titles_with_a_range():
     request = MarketDataRequest(capability="news_titles", ticker="000150", start="20260929", end="20261006")
     assert request.capability == "news_titles"
+
+
+def test_syndicated_headline_keeps_one_press_row_and_preserves_disclosure():
+    frame = _frame([
+        ["2026-10-06 09:43", "속보", "계약 공시", "005930", "삼성전자"],
+        ["2026-10-06 09:42", "매체", "계약  공시", "005930", "삼성전자"],
+        ["2026-10-06 09:40", "공시", "계약 공시", "005930", "삼성전자"],
+    ])
+    text = build_kr_news_listing("005930", "20261006", fetch=lambda *a: frame)
+    assert "기준일 당일 2건" in text
+    assert "| 속보 | 계약 공시 |" in text and "| 공시 | 계약 공시 |" in text
+    assert "| 매체 |" not in text

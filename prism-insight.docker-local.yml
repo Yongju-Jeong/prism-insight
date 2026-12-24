@@ -1,0 +1,11 @@
+services:
+  prism-insight:
+    environment:
+      ENABLE_CRON: "false"
+    volumes:
+      - prism-oauth:/root/.config/prism-insight
+      - ./trading/config/kis_devlp.yaml:/app/prism-insight/trading/config/kis_devlp.yaml:ro
+
+volumes:
+  prism-oauth:
+    name: prism-insight-v2-oauth

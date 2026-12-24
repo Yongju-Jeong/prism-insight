@@ -1,0 +1,14 @@
+services:
+  prism-insight:
+    environment:
+      ENABLE_CRON: "true"
+    volumes:
+      - ./docker/crontab.kr-local:/app/prism-insight/docker/crontab:ro
+      - prism-backups:/app/prism_backups
+      - ./runtime/kis_previous_history_v1:/app/prism-insight/runtime/kis_previous_history_v1
+      - ./runtime/api-usage:/app/prism-insight/runtime/api-usage
+      - ./docker/kr-history-preflight-local.py:/app/prism-insight/docker/kr-history-preflight-local.py:ro
+
+volumes:
+  prism-backups:
+    name: prism-insight-v2-kr-backups

@@ -36,6 +36,31 @@ def api(monkeypatch):
     return calls, overrides
 
 
+def test_english_question_and_provider_usage_are_saved(api, monkeypatch, tmp_path):
+    from contextlib import closing
+
+    path = tmp_path / "usage.sqlite3"
+    monkeypatch.setenv("PRISM_API_USAGE_DB", str(path))
+
+    async def post(client, url, *, json, headers):
+        spec = json["questions"]["h0"]
+        assert spec["instructions"].isascii()
+        assert all(text.isascii() for text in spec["criteria"].values())
+        assert "한국어 제목" in json["state"]["headlines"]["h0"]
+        return httpx.Response(
+            200, request=httpx.Request("POST", url),
+            json={"answers": {}, "usage": {"input_tokens": 100, "output_tokens": 20}},
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    listing = "| 2026-12-24 | Source | 한국어 제목 |"
+    assert asyncio.run(jev.annotate_news(listing, "005930")) == listing
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute(
+            "SELECT provider, feature, input_tokens, output_tokens FROM api_usage"
+        ).fetchone() == ("Jev", "NEWS", 100, 20)
+
+
 def answer(label, confidence=.95):
     return {"type": "choice", "choice": label, "confidence": confidence}
 

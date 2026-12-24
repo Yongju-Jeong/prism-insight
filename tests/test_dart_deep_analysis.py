@@ -67,6 +67,13 @@ def test_report_context_reaches_every_writer_and_yields_to_filing_capacity(monke
     assert len(messages) == 3
     assert all('<already_covered_report_sections>' in m and 'WISE_SUMMARY' in m for m in messages)
     assert receipt['report_context']['status'] == 'included'
+    messages.clear()
+    kwargs['report_context'] = {'finance': 'FINANCE_CONTEXT', 'business': 'BUSINESS_CONTEXT'}
+    _, receipt = asyncio.run(depth.generate_dart_chapter(packet(), **kwargs))
+    assert receipt['report_context']['status'] == 'included'
+    assert sum('FINANCE_CONTEXT' in message for message in messages) == 1
+    assert sum('BUSINESS_CONTEXT' in message for message in messages) == 1
+    assert not any('FINANCE_CONTEXT' in message and 'BUSINESS_CONTEXT' in message for message in messages)
     # Filing sources win: oversized dedup context is dropped instead of failing the chapter.
     messages.clear()
     limit = max(len((depth.writer_agent(role, '예시', '123456', '20260924').instruction).encode())
