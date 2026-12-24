@@ -1335,6 +1335,55 @@ async def test_process_reports_saves_watchlist_once_when_not_traded(monkeypatch)
 
 
 @pytest.mark.asyncio
+async def test_process_reports_skips_invalid_min_score_without_blocking_other_candidates(caplog):
+    agent = USStockTrackingAgent.__new__(USStockTrackingAgent)
+    agent.account_configs = [
+        {"name": "us-primary", "account_key": "vps:us-primary:01", "product": "01"},
+    ]
+    agent.active_account = None
+    agent.max_slots = 10
+    agent.enable_journal = False
+    agent.conn = sqlite3.connect(":memory:")
+    agent.cursor = agent.conn.cursor()
+    outcomes = {
+        "invalid.pdf": {
+            "success": True, "ticker": "AAPL", "company_name": "Apple",
+            "current_price": 180.0, "scenario": {"buy_score": 9, "min_score": None},
+            "decision": "entry", "sector": "Technology",
+        },
+        "valid.pdf": {
+            "success": True, "ticker": "MSFT", "company_name": "Microsoft",
+            "current_price": 410.0, "scenario": {"buy_score": 6, "min_score": 7},
+            "decision": "no_entry", "sector": "Technology",
+        },
+    }
+    agent._analyze_report_core = AsyncMock(side_effect=lambda path: outcomes[path])
+    agent.update_holdings = AsyncMock(return_value=[])
+    agent._is_ticker_in_holdings = AsyncMock(return_value=False)
+    agent._get_current_slots_count = AsyncMock(return_value=0)
+    agent._check_sector_diversity = AsyncMock(return_value=True)
+    watchlist_calls = []
+
+    async def save_watchlist(**kwargs):
+        watchlist_calls.append(kwargs)
+        return True
+
+    agent._save_watchlist_item = save_watchlist
+    agent._buy_stock_with_position = AsyncMock(side_effect=AssertionError("invalid scenario must not buy"))
+
+    buy_count, sell_count = await USStockTrackingAgent.process_reports(
+        agent, ["invalid.pdf", "valid.pdf"]
+    )
+
+    assert (buy_count, sell_count) == (0, 0)
+    agent.update_holdings.assert_awaited_once_with(raise_on_error=True)
+    assert [item["ticker"] for item in watchlist_calls] == ["MSFT"]
+    agent._buy_stock_with_position.assert_not_awaited()
+    assert "[BUY_INPUT_INVALID][US]" in caplog.text
+    assert "Error processing reports" not in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_process_reports_returns_zero_for_empty_accounts(caplog):
     agent = USStockTrackingAgent.__new__(USStockTrackingAgent)
     agent.account_configs = []

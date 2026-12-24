@@ -58,6 +58,7 @@ from prism_core.trading_scenario_contract import apply_buy_scenario_contract
 from prism_core.slot_weight import weighted_profit_sum
 from prism_core.sector_trading_criteria import buy_sector_block, f2_rule, f4_rule, sector_f2_mode, sector_profile_stamp
 from prism_core.isolated_strategy_effects import effects_for, EffectsFailure, observe_or_emit  # noqa: E402 - existing agent path bootstrap
+from prism_core.entry_score_policy import normalize_entry_min_score
 
 # Core agent imports
 from cores.openai_error_logging import log_openai_error
@@ -4564,6 +4565,20 @@ class StockTrackingAgent:
                         raise EffectsFailure("Isolated BUY analysis failed")
                     logger.error(f"Report analysis failed: {pdf_report_path} - {analysis_result.get('error', 'Unknown error')}")
                     continue
+                scenario = dict(analysis_result.get("scenario", {}) or {})
+                min_score = normalize_entry_min_score(scenario.get("min_score"))
+                if min_score is None:
+                    ticker = analysis_result.get("ticker", "?")
+                    logger.error(
+                        "[BUY_INPUT_INVALID][KR] skipping candidate %s: min_score_missing_or_invalid",
+                        ticker,
+                    )
+                    if effects is not None:
+                        effects.observe("analysis_failure", status="CASE_INCOMPLETE", ticker=ticker)
+                        raise EffectsFailure("Isolated BUY scenario has invalid min_score")
+                    continue
+                scenario["min_score"] = min_score
+                analysis_result["scenario"] = scenario
                 analysis_states.append(
                     {
                         "analysis": analysis_result,
@@ -4624,7 +4639,7 @@ class StockTrackingAgent:
                         continue
 
                     buy_score = scenario.get("buy_score", 0)
-                    min_score = scenario.get("min_score", 0)
+                    min_score = scenario["min_score"]
                     llm_min_score = min_score
                     # Only runtime eligibility may grant the half-budget exception.
                     scenario.pop("regime_entry_policy", None)
@@ -5149,7 +5164,7 @@ class StockTrackingAgent:
             if effects is not None:
                 raise EffectsFailure("Isolated report processing did not complete") from None
             logger.error(traceback.format_exc())
-            return 0, 0
+            raise
 
     async def _notify_firebase(self, message: str, chat_id: str, message_id: int = None, msg_type=None):
         """Send Firebase Bridge notification for Prism Mobile push (never affects Telegram delivery)."""

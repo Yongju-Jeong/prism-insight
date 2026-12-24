@@ -42,6 +42,19 @@ def _finite_number(value) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def normalize_entry_min_score(value) -> int | None:
+    """Validate a model-provided entry threshold without inventing a fallback.
+
+    ``None`` means the scenario is incomplete and must not reach an order gate.
+    Scores are integer points on the existing 1–10 scale; numeric strings and
+    integer-valued floats are accepted for compatibility with parsed JSON.
+    """
+    number = _finite_number(value)
+    if number is None or not number.is_integer() or not 1 <= number <= 10:
+        return None
+    return int(number)
+
+
 def min_score_floor(market_regime: str | None, pulse_state: str | None = None) -> int:
     """Strict regime floor; only sideways with current UPTREND is eased to 7."""
     key = _regime(market_regime)

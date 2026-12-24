@@ -166,6 +166,39 @@ async def test_enhanced_path_stamps_decision_and_gate_context_on_watchlist():
 
 
 @pytest.mark.asyncio
+async def test_invalid_min_score_skips_only_that_candidate_and_keeps_sell_review(caplog):
+    agent = _make_agent()
+    invalid = _core_ok("005930", "Samsung", decision="Enter")
+    invalid["scenario"]["min_score"] = None
+    valid = _core_ok("000660", "SK Hynix", decision="Skip")
+    cores = {"invalid.pdf": invalid, "valid.pdf": valid}
+    agent._analyze_report_core = AsyncMock(side_effect=lambda path: cores[path])
+    agent.analyze_report = AsyncMock(side_effect=lambda path, **kwargs: kwargs["precomputed_core"])
+    agent._get_current_slots_count = AsyncMock(return_value=0)
+    agent._check_sector_diversity = AsyncMock(return_value=True)
+    agent._enter_eligible_candidate = AsyncMock(return_value=1)
+
+    buy_count, sell_count = await agent.process_reports(["invalid.pdf", "valid.pdf"])
+
+    assert (buy_count, sell_count) == (0, 0)
+    agent.update_holdings.assert_awaited_once()
+    assert agent._save_watchlist_item.await_count == 1
+    assert agent._save_watchlist_item.await_args.kwargs["ticker"] == "000660"
+    agent._enter_eligible_candidate.assert_not_awaited()
+    assert "[BUY_INPUT_INVALID][KR]" in caplog.text
+    assert "Error processing reports" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_sell_review_error_is_not_reported_as_successful_zero_trade_batch():
+    agent = _make_agent()
+    agent.update_holdings = AsyncMock(side_effect=RuntimeError("sell review unavailable"))
+
+    with pytest.raises(RuntimeError, match="sell review unavailable"):
+        await agent.process_reports([])
+
+
+@pytest.mark.asyncio
 async def test_prepass_runs_cores_concurrently(monkeypatch):
     """With cap >= N, all cores overlap: elapsed ≈ one sleep, peak == N."""
     monkeypatch.setattr(enh_mod, "TRADING_ANALYSIS_CONCURRENCY", 8)

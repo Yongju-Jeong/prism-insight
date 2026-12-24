@@ -15,6 +15,7 @@ from prism_core.isolated_agent_runtime import (
 )
 from prism_core.positions import LegacyPositionWriteResult, legacy_position_id
 from prism_core.isolated_strategy_effects import effects_for, EffectsFailure, observe_or_emit  # noqa: E402 - existing agent path bootstrap
+from prism_core.entry_score_policy import normalize_entry_min_score
 import asyncio
 import logging
 import json
@@ -530,6 +531,21 @@ class EnhancedStockTrackingAgent(StockTrackingAgent):
                         f"{os.path.basename(pdf_report_path)}: {failure}"
                     )
                     continue
+                min_score = normalize_entry_min_score(scenario.get("min_score"))
+                if min_score is None:
+                    failure = "min_score_missing_or_invalid"
+                    logger.error(
+                        "[BUY_INPUT_INVALID][KR] skipping candidate %s: %s",
+                        ticker, failure,
+                    )
+                    if effects is not None:
+                        effects.observe("analysis_failure", status="CASE_INCOMPLETE", ticker=ticker)
+                        raise EffectsFailure("Isolated BUY scenario has invalid min_score")
+                    analysis_failures.append(
+                        f"{os.path.basename(pdf_report_path)}: {failure}"
+                    )
+                    continue
+                scenario["min_score"] = min_score
                 sector = analysis_result.get("sector", "Unknown")
                 sector_diverse = analysis_result.get("sector_diverse", True)
                 rank_change_percentage = analysis_result.get("rank_change_percentage", 0)
@@ -541,7 +557,7 @@ class EnhancedStockTrackingAgent(StockTrackingAgent):
                 # The BUY instruction compares effective_score = buy_score + macro_adjustment with min_score
                 # (same contract as US _effective_buy_score); buy_score stays the AI's raw score for records.
                 effective_score = _kr_effective_score(scenario)
-                min_score = scenario.get("min_score", 0)
+                min_score = scenario["min_score"]
                 llm_min_score = min_score
                 scenario.pop("regime_entry_policy", None)
                 decision = analysis_result.get("decision")
@@ -897,7 +913,7 @@ class EnhancedStockTrackingAgent(StockTrackingAgent):
             if effects is not None:
                 raise EffectsFailure("Isolated enhanced report processing did not complete") from None
             logger.error(traceback.format_exc())
-            return 0, 0
+            raise
 
     async def _enter_eligible_candidate(self, *, ticker, company_name, current_price, scenario, analysis_result,
                                         buy_score, min_score, is_add, rebound_pilot, entry_cash_amount,

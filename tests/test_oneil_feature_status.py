@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -63,3 +64,11 @@ def test_kr_status_requires_exact_policy_and_honors_empty_cron(tmp_path, monkeyp
         assert feature_status._decide_oneil_watchlist_kr_shadow({}, "")[0] == "OFF"
     path.write_text(json.dumps({"mode": "SHADOW", "market": "KR", "policy_version": "oneil_watchlist_kr_v1", "enabled": True}))
     assert feature_status._decide_oneil_watchlist_kr_shadow({}, "* * * * * ONEIL_WATCHLIST_SHADOW_ENABLED= runner")[0] == "OFF"
+
+
+def test_kr_local_cron_runs_protection_loops_without_enabling_live():
+    cron = (Path(__file__).parent.parent / "docker/crontab.kr-local").read_text(encoding="utf-8")
+
+    assert feature_status._decide_loop_a({}, cron)[0] == "SHADOW"
+    assert feature_status._decide_loop_b({}, cron)[0] == "SHADOW"
+    assert "TREND_EXIT_CLOSE_WINDOW=true" in cron
