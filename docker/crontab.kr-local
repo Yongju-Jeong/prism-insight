@@ -12,4 +12,4 @@ PYTHONPATH=/app/prism-insight
 0 17 * * 1-5 cd /app/prism-insight && python3 performance_tracker_batch.py >> /app/prism-insight/logs/performance.log 2>&1
 10 17 * * 1-5 cd /app/prism-insight && python3 examples/generate_dashboard_json.py >> /app/prism-insight/logs/dashboard.log 2>&1
 0 3 * * 0 cd /app/prism-insight && PRISM_DISABLE_SIGNAL_PUBLISH=1 python3 compress_trading_memory.py >> /app/prism-insight/logs/compression.log 2>&1
-0 7 * * 0 cd /app/prism-insight && python3 -m tools.weekly_api_usage >> /app/prism-insight/logs/weekly_api_usage.log 2>&1
+0 7 * * 0 cd /app/prism-insight && if [ -f tools/weekly_api_usage.py ]; then python3 -m tools.weekly_api_usage; fi >> /app/prism-insight/logs/weekly_api_usage.log 2>&1
