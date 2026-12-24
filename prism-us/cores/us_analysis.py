@@ -330,6 +330,8 @@ async def analyze_us_stock(
             prefetched['news_listing'] = await asyncio.to_thread(build_us_news_listing, ticker, reference_date, language)
         except Exception:
             prefetched['news_listing'] = ""
+        from prism_core.jev import annotate_news
+        prefetched['news_listing'] = await annotate_news(prefetched['news_listing'], ticker)
         logger.info(f"KIS news listing for {ticker}: {'present' if prefetched['news_listing'] else 'unavailable'}")
 
         peer_packet = await peer_task

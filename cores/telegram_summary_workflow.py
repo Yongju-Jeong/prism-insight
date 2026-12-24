@@ -14,6 +14,7 @@ from cores.llm.agent_bridge import ensure_openai_agents_configured, spec_from_mc
 from cores.llm.backends.openai_agents_backend import OpenAIAgentsBackend
 from cores.llm.mcp_registry import McpServerRegistry
 from cores.llm.ports import AgentSpec, LLMParams
+from prism_core.jev import evaluate_summary
 
 
 logger = logging.getLogger(__name__)
@@ -99,17 +100,16 @@ async def run_telegram_summary_workflow(
 
     for iteration in range(max_refinements + 1):
         try:
-            evaluated = await active_backend.run(
-                evaluator_spec,
-                _evaluation_prompt(message, response, iteration),
-            )
+            prompt = _evaluation_prompt(message, response, iteration)
+            evaluation = await evaluate_summary(evaluator_spec.instructions, prompt)
+            if evaluation is None:
+                evaluation = (await active_backend.run(evaluator_spec, prompt)).structured
         except Exception as exc:  # noqa: BLE001 - preserve usable optimizer output
             logger.warning(
                 "Telegram summary evaluation failed; using optimizer output: %s",
                 type(exc).__name__,
             )
             return best_response or response
-        evaluation = evaluated.structured
         if not isinstance(evaluation, EvaluationResult):
             logger.warning(
                 "Telegram summary evaluator returned no structured result; "

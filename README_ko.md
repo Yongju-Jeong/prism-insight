@@ -196,6 +196,8 @@ docker exec -it prism-quickstart python3 demo.py NVDA
 
 ## 전체 설치
 
+선택 기능인 [TypeSafe Jev 설정 안내](docs/JEV_ko.md)에서 한국·미국 요약 검수, 뉴스 제목 분류, 손실 거래 복기 방법을 확인할 수 있습니다. 세 기능은 기본적으로 꺼져 있습니다.
+
 ### 사전 요구사항
 - Python 3.10+ 또는 Docker
 - OpenAI API 키 ([여기서 발급](https://platform.openai.com/api-keys)) 또는 ChatGPT Plus/Pro 구독
