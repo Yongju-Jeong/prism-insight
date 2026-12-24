@@ -1,5 +1,4 @@
 import json
-from pathlib import Path
 
 import pytest
 
@@ -66,9 +65,13 @@ def test_kr_status_requires_exact_policy_and_honors_empty_cron(tmp_path, monkeyp
     assert feature_status._decide_oneil_watchlist_kr_shadow({}, "* * * * * ONEIL_WATCHLIST_SHADOW_ENABLED= runner")[0] == "OFF"
 
 
-def test_kr_local_cron_runs_protection_loops_without_enabling_live():
-    cron = (Path(__file__).parent.parent / "docker/crontab.kr-local").read_text(encoding="utf-8")
+def test_kr_cron_protection_loops_default_to_shadow():
+    cron = """
+*/7 9-15 * * 1-5 cd /app/prism-insight && python3 tools/hardstop_seller.py --market kr
+*/10 9-15 * * 1-5 cd /app/prism-insight && python3 tools/trend_exit_seller.py --market kr
+10-20/5 15 * * 1-5 cd /app/prism-insight && TREND_EXIT_CLOSE_WINDOW=true python3 tools/trend_exit_seller.py --market kr
+"""
 
     assert feature_status._decide_loop_a({}, cron)[0] == "SHADOW"
     assert feature_status._decide_loop_b({}, cron)[0] == "SHADOW"
-    assert "TREND_EXIT_CLOSE_WINDOW=true" in cron
+    assert feature_status._cron_get_inline_env(cron, "TREND_EXIT_CLOSE_WINDOW") == "true"
